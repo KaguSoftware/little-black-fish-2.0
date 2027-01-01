@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      # Placeholders, so no real key is needed here.
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder-not-a-real-key
+      SUPABASE_SERVICE_ROLE_KEY: ci-placeholder-not-a-real-key
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm exec next typegen && pnpm exec tsc --noEmit
+      # Compile only: a full build reads page content from the live database.
+      - run: pnpm exec next build --experimental-build-mode compile
+      - name: Start it and open a page
+        run: |
+          pnpm start > server.log 2>&1 &
+          curl -sSfL --retry 15 --retry-connrefused --retry-delay 2 -o /dev/null http://localhost:3000/ || { cat server.log; exit 1; }
